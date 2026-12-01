@@ -29,16 +29,22 @@ mod unsupported;
 #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 pub use self::unsupported::*;
 
-/// Stand-in where there is no power assertion (`macos.keep_awake` is macOS only).
-#[cfg(not(target_os = "macos"))]
+/// Stand-in where rigsem cannot keep the machine awake (`keep_awake` is macOS and Linux only).
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 #[derive(Debug)]
 pub struct KeepAwake;
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 impl KeepAwake {
     pub fn acquire(_reason: &str) -> anyhow::Result<KeepAwake> {
-        anyhow::bail!("keeping the machine awake is only supported on macOS")
+        anyhow::bail!("keeping the machine awake is only supported on macOS and Linux")
     }
+}
+
+/// Nothing to release. A guard on every OS, so `runner` drops it at the same point everywhere.
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+impl Drop for KeepAwake {
+    fn drop(&mut self) {}
 }
 
 /// How a job is started. Every field is soft: nothing here can kill or stop a job.
@@ -125,7 +131,8 @@ pub struct Check {
 // pub fn ignore_ctrl_c();
 // pub fn list_gpus() -> anyhow::Result<Vec<GpuInfo>>;
 // pub fn doctor() -> Vec<Check>;
-// /// macOS: holds a power assertion that stops idle system sleep until dropped (opt-in).
+// /// macOS: a power assertion that stops idle system sleep; Linux: a logind `sleep:idle` block
+// /// inhibitor lock. Held until dropped, and never outlives rigsem (opt-in).
 // pub struct KeepAwake;  impl KeepAwake { pub fn acquire(reason: &str) -> anyhow::Result<KeepAwake>; }
 
 #[allow(dead_code)]
@@ -146,6 +153,7 @@ fn _signature_check() {
         ignore_ctrl_c();
         let _: Vec<GpuInfo> = list_gpus()?;
         let _: Vec<Check> = doctor();
+        let _: KeepAwake = KeepAwake::acquire("x")?;
         Ok(())
     }
 }

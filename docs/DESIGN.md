@@ -242,8 +242,8 @@ untested.
   rigsem that is killed cannot leak it, because the kernel drops the assertions of a dead process.
   Only system idle sleep is prevented: the display may sleep, and sleep the user asks for (lid,
   Apple menu) still happens. Failure to create it prints one warning line and the job runs anyway
-  (fail open). Off by default; nothing changes without the key or the flag. Ignored on Windows and
-  Linux (macOS only).
+  (fail open). Off by default; nothing changes without the key or the flag. Linux has its own key
+  and mechanism (see Platform layer (Linux), Keep awake); Windows ignores the flag.
 - **doctor.** Checks: macOS version and chip, logical CPUs, RAM, the GPU entry, process
   measurement (`proc_pid_rusage` on rigsem itself), the priority settings, and whether the IOKit
   GPU counters and the per-process GPU time are readable (informational: unavailable only means a
@@ -388,6 +388,27 @@ AMD Radeon 780M APU).
   regular file with an execute bit.
 - **ignore_ctrl_c.** As on macOS: `SIGINT` ignored in rigsem, reset to the default in the child
   unless rigsem itself started with it ignored.
+- **Keep awake (opt-in).** `linux.keep_awake` or `rigsem run --keep-awake`
+  (`src/platform/linux/awake.rs`). After admission and before the spawn, the wrapper takes one
+  logind inhibitor lock: `what=sleep:idle`, `mode=block`, who `rigsem`, why `<kind>`. logind ties a
+  lock to a file descriptor and drops it when the last copy is closed. rigsem has no D-Bus library,
+  so it starts `systemd-inhibit --what=sleep:idle --who=rigsem --why=<kind> --mode=block
+  --no-ask-password sh -c 'echo ready; exec cat >/dev/null'`: `systemd-inhibit` holds the
+  descriptor while its command runs, and the command prints `ready` only after logind granted the
+  lock (rigsem waits at most 5 s for it). The command's standard input is a pipe whose only writer
+  is rigsem; Rust opens it close-on-exec, so the job never inherits it. The guard closes that pipe
+  when the job ends and on every early return, `cat` sees end of file, `systemd-inhibit` exits and
+  the lock goes; rigsem waits up to 2 s for that, then kills the holder (never the job). A rigsem
+  that dies in any way, `kill -9` included, closes the pipe the same way, so the lock cannot
+  outlive it, also when the job lives on as an orphan. The holder is rigsem's child in a process
+  group of its own: it is not in the job's tree (found from the job's root), is never measured,
+  and a Ctrl+C at the terminal does not reach it. `sleep` holds off suspend and hibernate; `idle`
+  tells the desktop the session is busy, which on some desktops also keeps the screen from
+  dimming or locking. Suspend a user asks for may be refused or delayed while the lock is held,
+  depending on the desktop and logind's settings (`systemctl suspend -i` ignores it); with
+  logind's default `LidSwitchIgnoreInhibited=yes` closing the lid still suspends. When the lock
+  cannot be taken (no `systemd-inhibit`, no logind on the system bus, polkit refuses, timeout) one
+  warning line names the reason and the job runs anyway (fail open). Off by default.
 - **doctor.** Checks: kernel and distribution, CPUs, RAM (and the cgroup limit when there is one),
   every GPU entry, NVML (driver version and whether per-process memory is readable; not queried
   while the NVIDIA GPU is runtime-suspended), how a job's GPU load is measured, process
@@ -396,7 +417,8 @@ AMD Radeon 780M APU).
   whether a systemd scope can be used (asking the user manager for its version). On a systemd
   desktop with `linux.systemd_scope` off it suggests turning it on, naming the CPU group nice
   ranks jobs in now (or, with no cpu controller on rigsem's path, that autogroup or plain nice
-  decides). Never a failure.
+  decides), and whether logind is reachable for keep-awake (`keep-awake`: takes an inhibitor lock
+  and drops it at once; informational). Never a failure.
 
 ## Ledger
 
@@ -566,8 +588,9 @@ All read commands accept `--json`. Text output is compact (agents read it).
 - `rigsem run [--kind K] [--ram SIZE] [--vram SIZE] [--cpu N] [--gpu none|light|heavy]
   [--override] [--session S] [--quiet] [--allow-breakaway] [--keep-awake] -- <program> [args...]`.
   `--allow-breakaway` (Windows, ignored elsewhere) allows breakaway for this job only (see
-  Job::spawn). `--keep-awake` (macOS, ignored elsewhere) holds a power assertion for this job only
-  (see Keep awake).
+  Job::spawn). `--keep-awake` (macOS and Linux, ignored on Windows) keeps the machine awake for this
+  job only: a power assertion on macOS, a logind inhibitor lock on Linux (see Keep awake in each
+  platform layer).
 - `rigsem status [--json]`: capacity line, running jobs (id, kind, age, reserved vs used, pid),
   waiting jobs (id, kind, waited, reasons), last 5 warnings. Example:
   ```

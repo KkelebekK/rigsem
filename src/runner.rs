@@ -33,7 +33,8 @@ pub struct RunArgs {
     /// Windows: let the job's programs start children outside its job object (also on with
     /// `windows.allow_breakaway`).
     pub allow_breakaway: bool,
-    /// macOS: hold a power assertion while the job runs (also on with `macos.keep_awake`).
+    /// macOS and Linux: keep the machine awake while the job runs (also on with `macos.keep_awake`
+    /// or `linux.keep_awake`).
     pub keep_awake: bool,
     pub program: OsString,
     pub args: Vec<OsString>,
@@ -91,7 +92,8 @@ pub fn run(a: RunArgs) -> Result<i32> {
     let gpu_present = gpu_present.unwrap_or_else(|| platform::list_gpus().is_ok_and(|g| !g.is_empty()));
 
     platform::ignore_ctrl_c();
-    // Held until the job ends; every return below drops it, and the kernel drops it if we die.
+    // Held until the job ends; every return below drops it, and it never outlives rigsem (the
+    // kernel drops a macOS assertion, logind a Linux lock whose holder sees rigsem's pipe close).
     let awake = hold_awake(&a, &cfg, &kind);
     let opts = LaunchOptions {
         reserve_threads: cfg.cpu.reserve_threads,
@@ -137,13 +139,13 @@ pub fn run(a: RunArgs) -> Result<i32> {
     Ok(code)
 }
 
-/// The power assertion for this job, when asked for. Fail open: one warning, the job runs anyway.
+/// The keep-awake guard for this job, when asked for. Fail open: one warning, the job runs anyway.
 fn hold_awake(a: &RunArgs, cfg: &Config, kind: &str) -> Option<platform::KeepAwake> {
-    if !cfg.macos.wants_keep_awake(a.keep_awake) {
+    if !cfg.wants_keep_awake(a.keep_awake) {
         return None;
     }
     platform::KeepAwake::acquire(kind)
-        .map_err(|e| eprintln!("rigsem: warning: cannot keep the Mac awake: {e:#}; running {kind} anyway"))
+        .map_err(|e| eprintln!("rigsem: warning: cannot keep the machine awake: {e:#}; running {kind} anyway"))
         .ok()
 }
 

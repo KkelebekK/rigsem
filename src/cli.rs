@@ -115,7 +115,7 @@ struct RunCmd {
     /// Those children may go unmeasured, and Git Bash then runs every program outside the job.
     #[arg(long)]
     allow_breakaway: bool,
-    /// macOS: keep the Mac from idle-sleeping while this job runs (the display may still sleep).
+    /// macOS and Linux: keep the machine from idle-sleeping while this job runs (ignored on Windows).
     #[arg(long)]
     keep_awake: bool,
     /// The program and its arguments, passed through untouched.

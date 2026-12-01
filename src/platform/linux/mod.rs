@@ -8,11 +8,14 @@
 //! - `probe`: machine snapshot (RAM, the cgroup memory limit, CPUs, the GPU) and game detection.
 //! - `job`: spawning a child with soft background priorities and sampling its process tree.
 //! - `scope`: the optional systemd user scope a job starts in (`linux.systemd_scope`).
+//! - `awake`: the logind inhibitor lock that keeps the machine awake while a job runs (opt-in).
 //! - `doctor`: `rigsem doctor` checks.
 //!
-//! Everything here only reads, except the optional scope: with `linux.systemd_scope` the user's
-//! systemd creates a cgroup with low weights for the job. Nothing kills, stops or caps a process.
+//! Everything here only reads, except two opt-ins: with `linux.systemd_scope` the user's systemd
+//! creates a cgroup with low weights for the job, and with `linux.keep_awake` logind holds an
+//! inhibitor lock while it runs. Nothing kills, stops or caps a job.
 
+mod awake;
 mod doctor;
 mod gpu;
 mod job;
@@ -21,6 +24,7 @@ mod probe;
 mod process;
 mod scope;
 
+pub use awake::KeepAwake;
 pub use doctor::doctor;
 pub use gpu::list_gpus;
 pub use job::Job;

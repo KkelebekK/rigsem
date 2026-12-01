@@ -48,8 +48,9 @@ rigsem run [--kind K] [--ram SIZE] [--vram SIZE] [--cpu N] [--gpu none|light|hea
 - `--allow-breakaway` (Windows): only when a program fails with "access denied" while starting
   a child under rigsem. Its children may then go unmeasured, and a `"$BASH" -c` script measures
   almost nothing, so put that program directly after `--`.
-- `--keep-awake` (macOS): keep the Mac from idle-sleeping while this job runs (the display may still
-  sleep). Use it for a long job on a machine that idles; off by default (`[macos] keep_awake`).
+- `--keep-awake` (macOS, Linux): keep the machine from idle-sleeping while this job runs (macOS: the
+  display may still sleep; Linux: a logind inhibitor lock). Use it for a long job on a machine that
+  idles; off by default (`[macos] keep_awake`, `[linux] keep_awake`). Ignored on Windows.
 
 Examples:
 

@@ -34,6 +34,7 @@ pub fn doctor() -> Vec<Check> {
     checks.push(process_check());
     checks.push(priority_check());
     checks.push(scope_check());
+    checks.push(keep_awake_check());
     checks
 }
 
@@ -190,6 +191,17 @@ fn scope_check() -> Check {
     check("systemd-scope", Ok(detail))
 }
 
+/// Informational: can rigsem take a logind inhibitor lock (`linux.keep_awake`)? Takes one and
+/// drops it, which also proves that logind is reachable over the system bus and that polkit
+/// allows a `sleep:idle` block lock for this user.
+fn keep_awake_check() -> Check {
+    let detail = match super::awake::KeepAwake::acquire("doctor") {
+        Ok(_) => "logind reachable, sleep:idle inhibitor locks can be taken (linux.keep_awake would work)".to_string(),
+        Err(e) => format!("no logind inhibitor lock ({e:#}); linux.keep_awake would only warn"),
+    };
+    check("keep-awake", Ok(detail))
+}
+
 /// A best-effort I/O level only has an effect with the bfq scheduler; with none, mq-deadline or
 /// kyber (the NVMe defaults) the job's disk I/O is not lowered. Names the scheduler of the disk
 /// holding the current directory when sysfs tells.
@@ -287,7 +299,7 @@ mod tests {
         for c in &checks {
             eprintln!("{} {}: {}", if c.ok { "ok  " } else { "FAIL" }, c.name, c.detail);
         }
-        for name in ["os", "cpu", "ram", "gpu-load", "process-info", "priority", "systemd-scope"] {
+        for name in ["os", "cpu", "ram", "gpu-load", "process-info", "priority", "systemd-scope", "keep-awake"] {
             assert!(checks.iter().any(|c| c.name == name && c.ok), "{name}: {checks:?}");
         }
     }

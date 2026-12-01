@@ -288,3 +288,111 @@ fn hook_wraps_heavy_commands_with_a_posix_shell_command() {
     let light = serde_json::json!({ "tool_name": "Bash", "tool_input": { "command": "ls -la" } });
     assert!(home.hook("pretooluse", &light).is_empty());
 }
+
+/// The `systemd-inhibit --list` line of rigsem's inhibitor lock for `kind`, if one is held.
+fn inhibitor_lock(kind: &str) -> Option<String> {
+    let out = Command::new("systemd-inhibit").args(["--list", "--no-legend", "--no-pager"]).output().ok()?;
+    text(&out.stdout)
+        .lines()
+        .find(|l| l.starts_with("rigsem ") && l.split_whitespace().any(|w| w == kind))
+        .map(|l| l.trim().to_string())
+}
+
+/// Poll until `inhibitor_lock` equals `want` (present or not) or `WAIT_LIMIT` passes.
+fn wait_lock(kind: &str, want: bool) -> Option<String> {
+    let start = Instant::now();
+    loop {
+        let found = inhibitor_lock(kind);
+        if found.is_some() == want || start.elapsed() > WAIT_LIMIT {
+            return found;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// `rigsem doctor --json`, whatever its exit code (a check unrelated to the test may fail, such as
+/// rigsem not being on PATH).
+fn doctor(home: &Home) -> Value {
+    serde_json::from_slice(&home.output(&["doctor", "--json"]).stdout).unwrap()
+}
+
+/// Can rigsem take a logind inhibitor lock here (per `rigsem doctor`)? Not in containers or
+/// without a system bus; the keep-awake tests then only check that the job still runs.
+fn inhibitor_locks_work(home: &Home) -> bool {
+    let v = doctor(home);
+    let works = v.to_string().contains("inhibitor locks can be taken");
+    if !works {
+        eprintln!("skipped: no logind inhibitor lock here: {v}");
+    }
+    works
+}
+
+#[test]
+fn keep_awake_flag_holds_an_inhibitor_lock_only_while_the_job_runs() {
+    let home = Home::new("awake-flag", "");
+    let kind = format!("e2e-awake-{}", std::process::id());
+    let child = home.spawn_in_group(&["run", "--kind", &kind, "--keep-awake", "--", "sleep", "4"]);
+    if !inhibitor_locks_work(&home) {
+        let (code, err) = finish(child);
+        assert_eq!(code, Some(0), "{err}");
+        assert!(err.contains("cannot keep the machine awake"), "{err}");
+        return;
+    }
+    let line = wait_lock(&kind, true).expect("no inhibitor lock while the job runs");
+    assert!(line.contains("sleep:idle") && line.ends_with("block"), "{line}");
+    let (code, err) = finish(child);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(!err.contains("warning"), "{err}");
+    assert_eq!(inhibitor_lock(&kind), None, "lock still held after the job ended");
+}
+
+#[test]
+fn keep_awake_config_key_holds_an_inhibitor_lock() {
+    let home = Home::new("awake-config", "[linux]\nkeep_awake = true\n");
+    if !inhibitor_locks_work(&home) {
+        return;
+    }
+    let kind = format!("e2e-awake-cfg-{}", std::process::id());
+    let child = home.spawn_in_group(&["run", "--kind", &kind, "--", "sleep", "3"]);
+    assert!(wait_lock(&kind, true).is_some(), "no inhibitor lock with linux.keep_awake = true");
+    assert_eq!(finish(child).0, Some(0));
+    assert_eq!(inhibitor_lock(&kind), None);
+}
+
+#[test]
+fn no_inhibitor_lock_by_default() {
+    let home = Home::new("awake-off", "");
+    let kind = format!("e2e-awake-off-{}", std::process::id());
+    let child = home.spawn_in_group(&["run", "--kind", &kind, "--", "sleep", "2"]);
+    std::thread::sleep(Duration::from_millis(1200));
+    assert_eq!(inhibitor_lock(&kind), None, "an inhibitor lock is held without the opt-in");
+    assert_eq!(finish(child).0, Some(0));
+}
+
+/// A rigsem killed with SIGKILL cannot release anything itself: the lock must still go (its
+/// holder sees rigsem's pipe close), while the orphaned job keeps running untouched.
+#[test]
+fn inhibitor_lock_goes_when_rigsem_is_killed_and_the_job_lives_on() {
+    let home = Home::new("awake-kill", "");
+    if !inhibitor_locks_work(&home) {
+        return;
+    }
+    let kind = format!("e2e-awake-kill-{}", std::process::id());
+    let mut child =
+        home.spawn_in_group(&["run", "--kind", &kind, "--keep-awake", "--", "sh", "-c", "echo $$; exec sleep 3"]);
+    let mut line = String::new();
+    BufReader::new(child.stdout.as_mut().unwrap()).read_line(&mut line).unwrap();
+    let job: u32 = line.trim().parse().unwrap();
+    assert!(wait_lock(&kind, true).is_some(), "no inhibitor lock while the job runs");
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert_eq!(wait_lock(&kind, false), None, "lock survived a killed rigsem");
+    assert!(std::path::Path::new(&format!("/proc/{job}")).exists(), "the job died with rigsem");
+}
+
+#[test]
+fn doctor_reports_whether_inhibitor_locks_can_be_taken() {
+    let home = Home::new("awake-doctor", "");
+    let v = doctor(&home);
+    assert!(v.to_string().contains("keep-awake"), "{v}");
+}

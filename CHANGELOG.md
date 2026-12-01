@@ -14,6 +14,12 @@ may change between minor versions; every such change is listed here.
   in the middle of it. It is listed by `pmset -g assertions` as `rigsem: <kind>`, released when the
   job ends and dropped by the kernel if rigsem dies. `rigsem doctor` reports whether power
   assertions can be created.
+- Linux: opt-in `[linux] keep_awake` (default `false`), and `rigsem run --keep-awake` now works on
+  Linux too: a logind inhibitor lock (`what=sleep:idle`, `mode=block`, who `rigsem`, why `<kind>`)
+  is held while the job runs, taken through `systemd-inhibit` and listed by `systemd-inhibit
+  --list`. Its holder is fed by a pipe from rigsem, so the lock goes when the job ends and also when
+  rigsem is killed (`kill -9` included), and it is never part of the job's tree. Fails open with
+  one warning. `rigsem doctor` reports whether logind is reachable (`keep-awake`).
 
 ## [0.3.1] - 2026-11-30
 

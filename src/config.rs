@@ -259,11 +259,15 @@ pub struct LinuxConfig {
     pub cpu_weight: u32,
     /// `IOWeight` of the scope, 1 to 10000; 0 leaves it unset.
     pub io_weight: u32,
+    /// Hold a logind inhibitor lock (`what=sleep:idle`, `mode=block`) while a job runs, so the
+    /// machine does not idle-suspend in the middle of it. `rigsem run --keep-awake` turns it on
+    /// for one job. Ignored on Windows and macOS.
+    pub keep_awake: bool,
 }
 
 impl Default for LinuxConfig {
     fn default() -> Self {
-        Self { systemd_scope: false, cpu_weight: 10, io_weight: 10 }
+        Self { systemd_scope: false, cpu_weight: 10, io_weight: 10, keep_awake: false }
     }
 }
 
@@ -294,13 +298,6 @@ pub struct MacosConfig {
     /// idle-sleep in the middle of it. The display may still sleep. `rigsem run --keep-awake`
     /// turns it on for one job. Ignored on Windows and Linux.
     pub keep_awake: bool,
-}
-
-impl MacosConfig {
-    /// Whether a job keeps the machine awake: the config key or the per-run flag.
-    pub fn wants_keep_awake(&self, flag: bool) -> bool {
-        cfg!(target_os = "macos") && (flag || self.keep_awake)
-    }
 }
 
 /// Resolved file locations.
@@ -334,6 +331,19 @@ impl Paths {
 }
 
 impl Config {
+    /// Whether a job keeps the machine awake: the per-run flag or this OS's `keep_awake` key
+    /// (`[macos]` on macOS, `[linux]` on Linux). Never on Windows.
+    pub fn wants_keep_awake(&self, flag: bool) -> bool {
+        let key = if cfg!(target_os = "macos") {
+            self.macos.keep_awake
+        } else if cfg!(target_os = "linux") {
+            self.linux.keep_awake
+        } else {
+            return false;
+        };
+        flag || key
+    }
+
     /// Load the config file, or defaults when it does not exist.
     pub fn load(path: &Path) -> Result<Config> {
         match std::fs::read_to_string(path) {
@@ -429,13 +439,21 @@ mod tests {
         assert!(text.contains("[macos]\nkeep_awake = false\n"), "{text}");
         assert!(Config::parse("[macos]\nkeep_awake = true\n").unwrap().macos.keep_awake);
         assert!(Config::parse("[macos]\nawake = true\n").is_err());
-        // The decision: config or flag, and only on macOS.
-        let on = cfg!(target_os = "macos");
-        assert!(!c.macos.wants_keep_awake(false));
-        assert_eq!(c.macos.wants_keep_awake(true), on);
-        let cfg_on = MacosConfig { keep_awake: true };
-        assert_eq!(cfg_on.wants_keep_awake(false), on);
-        assert_eq!(cfg_on.wants_keep_awake(true), on);
+        assert!(!c.linux.keep_awake);
+        assert!(text.contains("io_weight = 10\nkeep_awake = false\n"), "{text}");
+        assert!(Config::parse("[linux]\nkeep_awake = true\n").unwrap().linux.keep_awake);
+        // The decision: the flag or this OS's key; never on Windows.
+        let supported = cfg!(any(target_os = "macos", target_os = "linux"));
+        assert!(!c.wants_keep_awake(false));
+        assert_eq!(c.wants_keep_awake(true), supported);
+        let mut mac = Config::default();
+        mac.macos.keep_awake = true;
+        assert_eq!(mac.wants_keep_awake(false), cfg!(target_os = "macos"));
+        assert_eq!(mac.wants_keep_awake(true), supported);
+        let mut linux = Config::default();
+        linux.linux.keep_awake = true;
+        assert_eq!(linux.wants_keep_awake(false), cfg!(target_os = "linux"));
+        assert_eq!(linux.wants_keep_awake(true), supported);
     }
 
     #[test]
