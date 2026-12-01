@@ -123,6 +123,60 @@ fn status_json_reports_the_machine() {
     }
 }
 
+#[test]
+fn doctor_reports_the_power_state_and_no_thermal_level() {
+    let home = Home::new("doctor-power", "[power]\ndefer_on_thermal = \"heavy\"\n");
+    // The exit code is 1 when any check fails (rigsem may not be on PATH in a test run); the JSON is complete.
+    let v: Value = serde_json::from_slice(&home.output(&["doctor", "--json"]).stdout).unwrap();
+    let detail = |name: &str| {
+        let c = v["checks"].as_array().unwrap().iter().find(|c| c["name"] == name).unwrap_or_else(|| panic!("{name}: {v}"));
+        assert_eq!(c["ok"], true, "{c}");
+        c["detail"].as_str().unwrap().to_string()
+    };
+    let thermal = detail("thermal");
+    assert!(thermal.contains("defer_on_thermal is set but ignored"), "{thermal}");
+    let power = detail("power");
+    assert!(power.contains("Low Power Mode"), "{power}");
+}
+
+#[test]
+fn status_json_has_power_readings_only_while_a_rule_is_on() {
+    let off = Home::new("power-off", "");
+    assert!(off.json(&["status", "--json"])["power"].is_null());
+    let on = Home::new(
+        "power-on",
+        "[power]\ndefer_on_thermal = \"trapping\"\nmin_battery_percent = 1\ndefer_in_low_power_mode = true\n",
+    );
+    let p = &on.json(&["status", "--json"])["power"];
+    assert!(p.is_object(), "{p}");
+    // Linux has no thermal level; the rest depends on the machine (a CI runner has no battery).
+    assert!(p["thermal_level"].is_null(), "{p}");
+    assert!(p["on_battery"].is_null() || p["on_battery"].is_boolean(), "{p}");
+    assert!(p["low_power_mode"].is_null() || p["low_power_mode"].is_boolean(), "{p}");
+}
+
+#[test]
+fn power_rule_holds_a_job_only_while_the_power_saver_profile_is_on() {
+    // Without power-saver (or without a profile at all) the job runs as without the rule. With it,
+    // the job waits and says why. Either way the answer matches what `status` reads.
+    let home = Home::new("power-lpm", "[power]\ndefer_in_low_power_mode = true\n");
+    let lpm = home.json(&["status", "--json"])["power"]["low_power_mode"].as_bool() == Some(true);
+    let mut job = home.spawn_in_group(&["run", "--kind", "power", "--", "true"]);
+    if lpm {
+        std::thread::sleep(Duration::from_secs(2));
+        assert!(job.try_wait().unwrap().is_none(), "the job must wait while power-saver is on");
+        let status = text(&home.output(&["status"]).stdout);
+        assert!(status.contains("power: Low Power Mode is on"), "{status}");
+        // SAFETY: the job's process group leader is this child.
+        unsafe { libc::killpg(job.id() as i32, libc::SIGTERM) };
+        let _ = job.wait();
+    } else {
+        let (code, err) = finish(job);
+        assert_eq!(code, Some(0), "{err}");
+        assert!(!err.contains("power:"), "{err}");
+    }
+}
+
 /// The job and everything it starts run at nice +10 and best-effort I/O level 7.
 #[test]
 fn job_runs_at_background_priority() {

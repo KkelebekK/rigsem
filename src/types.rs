@@ -90,7 +90,7 @@ pub struct SystemSnapshot {
     pub ram_available_mb: u64,
     pub logical_cpus: u32,
     pub gpu: Option<GpuSnapshot>,
-    /// Power state; read only on macOS and only while a `[power]` rule is on, else all unknown.
+    /// Power state; read on macOS and Linux and only while a `[power]` rule is on, else all unknown.
     #[serde(default)]
     pub power: PowerState,
 }
@@ -99,12 +99,14 @@ pub struct SystemSnapshot {
 /// read, or not supported on this system; an unknown value never holds a job.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PowerState {
-    /// macOS thermal pressure: 0 nominal, 1 moderate, 2 heavy, 3 trapping, 4 sleeping.
+    /// macOS thermal pressure: 0 nominal, 1 moderate, 2 heavy, 3 trapping, 4 sleeping. Always
+    /// None on Linux, which has no system-wide level.
     pub thermal_level: Option<u8>,
-    /// True when the Mac runs on its battery, false on AC power.
+    /// True when the machine runs on its battery, false on AC power.
     pub on_battery: Option<bool>,
-    /// Charge of the internal battery, 0-100.
+    /// Charge of the internal battery (on Linux all system batteries together), 0-100.
     pub battery_percent: Option<u8>,
+    /// macOS Low Power Mode; on Linux the `power-saver` profile (or the `low-power` platform profile).
     pub low_power_mode: Option<bool>,
 }
 

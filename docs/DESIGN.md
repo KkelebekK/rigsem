@@ -399,7 +399,32 @@ AMD Radeon 780M APU).
   whether a systemd scope can be used (asking the user manager for its version). On a systemd
   desktop with `linux.systemd_scope` off it suggests turning it on, naming the CPU group nice
   ranks jobs in now (or, with no cpu controller on rigsem's path, that autogroup or plain nice
-  decides). Never a failure.
+  decides). Never a failure. Two informational lines for the `[power]` rules: `thermal` (not
+  supported on Linux, louder when `defer_on_thermal` is set) and `power` (power source, the system
+  batteries and their charge, device batteries left out, the power profile and its source, and
+  whether that counts as Low Power Mode).
+- **Power state** (`src/platform/linux/power.rs`, only read while a `[power]` rule is on, filling
+  `SystemSnapshot.power`; as on macOS, only the fields a rule needs). Battery and power source:
+  `/sys/class/power_supply`. A `Battery` entry counts unless its `scope` is `Device` (a wireless
+  mouse, keyboard or pad reports its own battery there, e.g. `hidpp_battery_0`) or `present` is 0.
+  The machine is on AC power when a `Mains` or `USB` entry (not `Device`) has `online` 1; with
+  none online, a battery `status` of `Discharging` means battery power, `Charging`, `Full` or `Not
+  charging` AC power, and otherwise battery power when an external supply is listed at all (offline).
+  Several batteries count together: summed `energy_now` over summed `energy_full` (or `charge_*`)
+  when every battery has them, else the mean of `capacity`. Low Power Mode: power-profiles-daemon's
+  `ActiveProfile` is `power-saver`, read with `busctl --system --auto-start=no get-property` (the
+  current `org.freedesktop.UPower.PowerProfiles` name, then the older `net.hadess.PowerProfiles`;
+  `busctl` as for the systemd scope, no D-Bus crate; `--auto-start=no` so asking never starts a
+  stopped daemon; 1 s timeout). Without the daemon (not installed, not running, no `busctl`),
+  `/sys/firmware/acpi/platform_profile` is `low-power`. The daemon wins when it answers: it may map
+  power-saver onto a platform profile other than `low-power` (`quiet`, `cool`). A `busctl` run per
+  snapshot (each `queue.poll_ms` while a job waits) is the cost of the rule while it is on.
+  Thermal pressure is not read: Linux has no system-wide level like macOS's. The kernel reports
+  temperatures and trip points per thermal zone (on many laptops only a `hot` or `critical` trip,
+  e.g. 113 °C on the test machine), throttling by firmware (AMD SMU/STAPM, Intel PROCHOT and HWP)
+  is not reported as a state, and Intel's `thermal_throttle` counters count events, not a level,
+  and do not exist on AMD. Mapping temperatures onto moderate/heavy/trapping would invent
+  thresholds per machine, so `thermal_level` stays None (never holds) and `doctor` says so.
 
 ## Ledger
 
@@ -470,14 +495,14 @@ owner is dead and every `job_procs` entry is dead (an orphaned job keeps its lea
    rule. The decision is `AdmitIdle`, and the runner prints
    `rigsem: started <kind> after 10m0s although only 3.1 GB RAM is free (memory held by programs
    outside rigsem)`.
-6. **Power rules** (`power_hold`, opt-in `[power]`, read from `snap.power`; macOS only, see the
-   macOS platform layer). Checked after the order rules and before anything can admit: while a rule
+6. **Power rules** (`power_hold`, opt-in `[power]`, read from `snap.power`; macOS and Linux, see
+   their platform layers; Linux has no thermal level). Checked after the order rules and before anything can admit: while a rule
    holds, the candidate waits, whatever it needs and even if the idle rule would start it. The
    reasons are then only the power ones, `power: thermal pressure heavy` (level at or above
    `defer_on_thermal`), `power: on battery 18 % (below 20 %)` (on battery and charge below
    `min_battery_percent`; AC power never holds), `power: Low Power Mode is on`, and the position
    stays the candidate's. Running jobs are never touched, only new admissions wait. An unknown reading
-   (not macOS, unreadable key, no battery) never holds. Unlike a game, the hold applies to every job.
+   (Windows, a thermal level on Linux, unreadable key, no battery) never holds. Unlike a game, the hold applies to every job.
    There is no maximum wait, as for games; the reason is in the queue line and in `rigsem status`.
 7. **Wait info.** Position (1-based among waiting tickets), total waiting, and one reason per
    blocking check, e.g. `RAM: needs 8.0 GB, 3.2 GB free`, `VRAM: needs 6.0 GB, 2.9 GB free`,
@@ -536,8 +561,8 @@ almost zero. The rest of this section talks about the remaining runs.
 
 1. Load config and paths; open the ledger; resolve the program (exit 127 with a clear message if
    not found); derive kind; plan.
-2. Enqueue the ticket (owner = this process). Loop: `Probe::snapshot` (on macOS it also reads the
-   power state when a `[power]` rule is on), game detection if enabled
+2. Enqueue the ticket (owner = this process). Loop: `Probe::snapshot` (on macOS and Linux it also
+   reads the power state when a `[power]` rule is on), game detection if enabled
    and the request is heavy GPU (exclude PIDs of running tickets), `try_admit`. On Waiting print
    once to stderr: `rigsem: queued <kind> (position 2 of 3): VRAM: needs 6.0 GB, 2.9 GB free`;
    then every `queue.notify_every_s` print `rigsem: still waiting (2m10s): <reasons>`. Sleep

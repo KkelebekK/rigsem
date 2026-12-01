@@ -6,6 +6,8 @@
 //! - `gpu`: GPU adapters (NVML for NVIDIA, DRM sysfs for AMD and Intel), memory in use, and the
 //!   GPU memory and busy time of a set of processes (NVML, DRM fdinfo).
 //! - `probe`: machine snapshot (RAM, the cgroup memory limit, CPUs, the GPU) and game detection.
+//! - `power`: battery, power source and power profile for the `[power]` rules (sysfs, the
+//!   power-profiles-daemon over `busctl`); no thermal level (Linux has no system-wide one).
 //! - `job`: spawning a child with soft background priorities and sampling its process tree.
 //! - `scope`: the optional systemd user scope a job starts in (`linux.systemd_scope`).
 //! - `doctor`: `rigsem doctor` checks.
@@ -17,6 +19,7 @@ mod doctor;
 mod gpu;
 mod job;
 mod nvml;
+mod power;
 mod probe;
 mod process;
 mod scope;

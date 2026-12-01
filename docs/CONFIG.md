@@ -60,9 +60,10 @@ With no GPU, or an integrated one, VRAM requests are added to the RAM request.
 
 ## `[power]`
 
-Opt-in rules that hold new jobs in the queue while the machine is not in shape for heavy work. Only
-macOS reads them (the Mac's own thermal and power state); Windows and Linux ignore the keys, and
-`rigsem doctor` there does not report a power state. Everything is off by default, and nothing is
+Opt-in rules that hold new jobs in the queue while the machine is not in shape for heavy work.
+macOS and Linux read them (the machine's own thermal and power state); Windows ignores the keys.
+Linux has no thermal pressure level, so `defer_on_thermal` is ignored there (see the table).
+`rigsem doctor` reports the readings on macOS and Linux (`thermal` and `power` lines). Everything is off by default, and nothing is
 read from the system while every rule is off. A held job waits like any queued job: `rigsem run`
 prints the reason (`power: thermal pressure heavy`, `power: on battery 18 % (below 20 %)`,
 `power: Low Power Mode is on`), and `rigsem status` shows it (also in `--json`, where `power` holds the
@@ -72,9 +73,11 @@ would start. There is no time limit: a job waits until the condition clears, or 
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `defer_on_thermal` | `"off"` | Hold new jobs while the thermal pressure macOS reports is at this level or higher: `"off"`, `"moderate"`, `"heavy"` or `"trapping"`. `"heavy"` is the usual choice: the chip is already throttled and more work slows everything down. The levels are the ones of the system's `com.apple.system.thermalpressurelevel` notification (nominal, moderate, heavy, trapping; `ProcessInfo.thermalState` calls them nominal, fair, serious, critical). |
-| `min_battery_percent` | `0` | Hold new jobs while the Mac runs on battery and the charge is below this percent. On AC power nothing is held. `0` turns the rule off. A Mac without a battery never holds. |
-| `defer_in_low_power_mode` | `false` | Hold new jobs while Low Power Mode is on. |
+| `defer_on_thermal` | `"off"` | Hold new jobs while the thermal pressure macOS reports is at this level or higher: `"off"`, `"moderate"`, `"heavy"` or `"trapping"`. `"heavy"` is the usual choice: the chip is already throttled and more work slows everything down. The levels are the ones of the system's `com.apple.system.thermalpressurelevel` notification (nominal, moderate, heavy, trapping; `ProcessInfo.thermalState` calls them nominal, fair, serious, critical). macOS only: Linux has no system-wide pressure level (only temperatures and trip points per thermal zone, and firmware throttling is not reported as a state), so the key is ignored there and `rigsem doctor` says so. |
+| `min_battery_percent` | `0` | Hold new jobs while the machine runs on battery and the charge is below this percent. On AC power nothing is held. `0` turns the rule off. A machine without a battery never holds. On Linux the batteries are the `Battery` entries of `/sys/class/power_supply` (a mouse or keyboard battery, `scope` `Device`, never counts; several batteries count together), and the machine is on AC power when a `Mains` or `USB` supply is online, else the battery's `status` decides. |
+| `defer_in_low_power_mode` | `false` | Hold new jobs while Low Power Mode is on. On Linux that is the `power-saver` profile of power-profiles-daemon (or of tuned-ppd, which offers the same interface) or, without the daemon, the ACPI platform profile `low-power` (`/sys/firmware/acpi/platform_profile`). The reason still reads `power: Low Power Mode is on`. |
+
+## `[defaults]`
 
 
 The reservation for a job with no history and no estimate.

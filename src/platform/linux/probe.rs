@@ -1,4 +1,4 @@
-//! Machine snapshot (RAM, cgroup memory limit, CPUs, the GPU) and game detection.
+//! Machine snapshot (RAM, cgroup memory limit, CPUs, the GPU, the power state) and game detection.
 
 use super::gpu::{self, Adapter, Tracker};
 use super::process::{entries, kib_field};
@@ -14,6 +14,8 @@ pub struct Probe {
     vram_total_override_mb: Option<u64>,
     gpu: Option<Adapter>,
     games: Vec<String>,
+    /// The `[power]` rules; the power state is read only for the ones that are on.
+    power: crate::config::PowerConfig,
     threshold_percent: f32,
     /// GPU busy time per process between game checks.
     game_tracker: Option<Tracker>,
@@ -47,6 +49,7 @@ impl Probe {
             game_tracker: gpu.clone().map(Tracker::new),
             gpu,
             threshold_percent: cfg.gpu.game_gpu_threshold_percent,
+            power: cfg.power.clone(),
             games: cfg.gpu.game_processes.iter().map(|n| n.trim().to_string()).filter(|n| !n.is_empty()).collect(),
         })
     }
@@ -71,7 +74,8 @@ impl Probe {
             }
             GpuSnapshot { info, dedicated_used_mb: gpu::used_mb(a) }
         });
-        Ok(SystemSnapshot { ram_total_mb, ram_available_mb, logical_cpus: logical_cpus(), gpu, power: Default::default() })
+        let power = super::power::read_state(self.power.min_battery_percent > 0, self.power.defer_in_low_power_mode);
+        Ok(SystemSnapshot { ram_total_mb, ram_available_mb, logical_cpus: logical_cpus(), gpu, power })
     }
 
     /// Name of a running game, or None. `exclude` = PIDs of rigsem jobs (never a game). A process

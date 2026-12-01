@@ -15,8 +15,14 @@ may change between minor versions; every such change is listed here.
   and `rigsem status` (also `--json`) say why, e.g. `power: thermal pressure heavy`. Running jobs are
   never touched, an unreadable value never holds a job, and nothing is read or held unless a rule
   is on. Read without Objective-C: libSystem notify keys and IOKit power sources. `rigsem doctor`
-  reports the thermal level, power source, battery charge and Low Power Mode. Windows and Linux
-  ignore the keys.
+  reports the thermal level, power source, battery charge and Low Power Mode. Windows ignores the
+  keys.
+- Linux: the `[power]` rules `min_battery_percent` and `defer_in_low_power_mode` work too. The
+  battery and power source come from `/sys/class/power_supply` (device batteries such as a wireless
+  mouse's do not count), Low Power Mode is the `power-saver` profile of power-profiles-daemon (read
+  with `busctl`, a stopped daemon is not started) or, without it, the ACPI platform profile
+  `low-power`. `defer_on_thermal` is ignored: Linux has no system-wide thermal pressure level, and
+  `rigsem doctor` says so in its `thermal` line; its `power` line shows the readings.
 
 ## [0.3.1] - 2026-11-30
 

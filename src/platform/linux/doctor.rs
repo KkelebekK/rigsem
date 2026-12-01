@@ -2,10 +2,12 @@
 
 use super::gpu::{self, Vendor};
 use super::job::{BACKGROUND_NICE, own_nice};
+use super::power::{self, is_low_power};
 use super::probe::{cgroup_limit, physical_memory_mb};
 use super::process::memory_bytes;
 use super::scope;
 use super::{logical_cpus, nvml, read};
+use crate::config::Config;
 use crate::platform::Check;
 use anyhow::{Context, Result};
 
@@ -33,8 +35,16 @@ pub fn doctor() -> Vec<Check> {
     checks.push(gpu_load_check(adapters.iter().find(|a| selected.as_deref() == Some(a.slot.as_str()))));
     checks.push(process_check());
     checks.push(priority_check());
-    checks.push(scope_check());
+    let cfg = config();
+    checks.push(scope_check(&cfg));
+    checks.push(thermal_check(&cfg));
+    checks.push(power_check());
     checks
+}
+
+/// The user's config, or the defaults when it cannot be read.
+fn config() -> Config {
+    crate::config::Paths::resolve().ok().and_then(|p| Config::load(&p.config_file).ok()).unwrap_or_default()
 }
 
 fn check(name: &str, result: Result<String>) -> Check {
@@ -145,12 +155,8 @@ fn priority_check() -> Check {
 
 /// The optional systemd scope (`linux.systemd_scope`): whether it can be used here, and on a
 /// systemd desktop with it off, a hint to turn it on. Never a failure: without it jobs use nice.
-fn scope_check() -> Check {
-    let cfg = crate::config::Paths::resolve()
-        .ok()
-        .and_then(|p| crate::config::Config::load(&p.config_file).ok())
-        .unwrap_or_default()
-        .linux;
+fn scope_check(cfg: &Config) -> Check {
+    let cfg = &cfg.linux;
     let on = cfg.systemd_scope;
     let unused = |why: String| {
         let prefix = if on { "linux.systemd_scope is on but not used here" } else { "not available" };
@@ -188,6 +194,49 @@ fn scope_check() -> Check {
         )
     };
     check("systemd-scope", Ok(detail))
+}
+
+/// Informational: Linux has no thermal pressure level, so `defer_on_thermal` is ignored. Says so
+/// louder when the rule is set.
+fn thermal_check(cfg: &Config) -> Check {
+    let why = "Linux has no system-wide thermal pressure level (the kernel reports temperatures and trip points \
+               per thermal zone, and firmware throttling is not reported as a state)";
+    let detail = match cfg.power.defer_on_thermal.threshold_level() {
+        Some(_) => format!("[power] defer_on_thermal is set but ignored here: {why}"),
+        None => format!("not supported: {why}; [power] defer_on_thermal is ignored here"),
+    };
+    check("thermal", Ok(detail))
+}
+
+/// Informational: the readings `min_battery_percent` and `defer_in_low_power_mode` use. Unreadable
+/// is not a failure; the rule then never holds a job.
+fn power_check() -> Check {
+    let s = power::supplies();
+    let source = match s.on_battery {
+        Some(true) => "battery power".to_string(),
+        Some(false) if s.online.is_empty() => "AC power".to_string(),
+        Some(false) => format!("AC power ({})", s.online.join(", ")),
+        None => "power source not readable".to_string(),
+    };
+    let charge = match s.percent {
+        Some(p) => format!("battery {} {p} %", s.batteries.join(" + ")),
+        None if s.batteries.is_empty() => "no system battery".to_string(),
+        None => format!("battery {} charge not readable", s.batteries.join(" + ")),
+    };
+    let devices = if s.devices.is_empty() {
+        String::new()
+    } else {
+        format!(" (device batteries not counted: {})", s.devices.join(", "))
+    };
+    let lpm = match power::active_profile() {
+        Some((p, src)) => format!(
+            "power profile {p} ({}): Low Power Mode {}",
+            src.name(),
+            if is_low_power(&p, src) { "on" } else { "off" }
+        ),
+        None => "no power profile (no power-profiles-daemon, no ACPI platform profile): Low Power Mode not readable".into(),
+    };
+    check("power", Ok(format!("{source}, {charge}{devices}, {lpm}")))
 }
 
 /// A best-effort I/O level only has an effect with the bfq scheduler; with none, mq-deadline or
@@ -287,7 +336,7 @@ mod tests {
         for c in &checks {
             eprintln!("{} {}: {}", if c.ok { "ok  " } else { "FAIL" }, c.name, c.detail);
         }
-        for name in ["os", "cpu", "ram", "gpu-load", "process-info", "priority", "systemd-scope"] {
+        for name in ["os", "cpu", "ram", "gpu-load", "process-info", "priority", "systemd-scope", "thermal", "power"] {
             assert!(checks.iter().any(|c| c.name == name && c.ok), "{name}: {checks:?}");
         }
     }

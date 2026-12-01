@@ -202,8 +202,9 @@ waits for the heavy GPU slot or for a game). When no rigsem job runs and the old
 10 minutes, it starts even if programs outside rigsem hold the RAM or VRAM it reserved, so the
 queue never waits forever for memory rigsem does not manage.
 
-On a Mac you can also let the queue wait while the machine is not in shape for heavy work: under
-thermal pressure, on a low battery or in Low Power Mode (`[power]`, off by default). Only new jobs
+On a Mac or a Linux laptop you can also let the queue wait while the machine is not in shape for
+heavy work: on a low battery, in Low Power Mode (on Linux the power-saver profile) or, on a Mac,
+under thermal pressure (`[power]`, off by default). Only new jobs
 wait, with the reason in the queue line; running jobs are never touched.
 
 ## Configuration
@@ -220,8 +221,8 @@ heavy_slots = 1             # heavy GPU jobs at once
 defer_for_games = true      # hold heavy GPU jobs while a game runs
 game_processes = ["GTA5.exe"]
 
-[power]                     # macOS only, all off by default
-defer_on_thermal = "heavy"  # new jobs wait while the Mac is thermally throttled
+[power]                     # macOS and Linux, all off by default
+defer_on_thermal = "heavy"  # new jobs wait while the Mac is thermally throttled (macOS only)
 min_battery_percent = 20    # ... and while on battery below this charge
 
 [hook]
@@ -241,7 +242,7 @@ rejected, so typos show up.
 | macOS, Apple Silicon | Supported (built and tested on an M-series Mac). RAM and CPU are measured, jobs run at nice +10 with the utility I/O policy, and the GPU counts as integrated unified memory: VRAM requests are charged to RAM. GPU memory comes from IOKit (no root) and a job's GPU % is its own: GPU time per process from the accelerator's user clients, so a video or game running next to a CPU-only job does not make the job look GPU heavy. The driver updates that time in chunks of a few seconds, so a very short job can end before any of its GPU time is counted: it is recorded as unmeasured, not as 0%. A run without a GPU measurement (very short, or a Mac without such clients) keeps the GPU class it was planned with instead of teaching a new one. Available RAM counts only memory macOS can free without compressing or swapping. `gpu.game_gpu_threshold_percent` uses the same per-process GPU time. |
 | macOS, Intel | Builds, **untested**. No GPU entry; VRAM requests are charged to RAM. |
 | Integrated GPUs / APUs | VRAM requests are counted as RAM (the GPU uses system memory). |
-| Linux, x64 | Supported (tested on CachyOS, kernel 7.3, with an NVIDIA RTX 4070 Laptop GPU and an AMD 780M APU). RAM from `MemAvailable`, lowered to rigsem's cgroup memory limit when there is one; per-job memory is PSS, so pages shared inside the tree count once. Jobs run at nice +10 with best-effort I/O level 7 (the I/O level only has an effect with the BFQ I/O scheduler; NVMe disks default to none, `rigsem doctor` shows yours), and `cpu.reserve_threads` works. On a systemd desktop, `linux.systemd_scope = true` (off by default) starts each job in its own systemd user scope in `background.slice` with a low `CPUWeight` and `IOWeight`, so it yields to the whole desktop and not only to the agent's own CPU group; where no systemd user manager is reachable (servers, containers, WSL, SSH) jobs silently keep plain nice. NVIDIA through NVML (loaded at run time, no root): VRAM and GPU % per process. AMD and Intel through DRM sysfs and fdinfo (per-process GPU use needs a kernel and driver that report DRM fdinfo statistics). rigsem does not call NVML while the NVIDIA GPU is runtime-suspended, so it does not wake a sleeping laptop dGPU; its VRAM is unknown until the GPU is awake, and VRAM requests count as RAM meanwhile (verified on an RTX 4070 Laptop GPU). |
+| Linux, x64 | Supported (tested on CachyOS, kernel 7.3, with an NVIDIA RTX 4070 Laptop GPU and an AMD 780M APU). RAM from `MemAvailable`, lowered to rigsem's cgroup memory limit when there is one; per-job memory is PSS, so pages shared inside the tree count once. Jobs run at nice +10 with best-effort I/O level 7 (the I/O level only has an effect with the BFQ I/O scheduler; NVMe disks default to none, `rigsem doctor` shows yours), and `cpu.reserve_threads` works. On a systemd desktop, `linux.systemd_scope = true` (off by default) starts each job in its own systemd user scope in `background.slice` with a low `CPUWeight` and `IOWeight`, so it yields to the whole desktop and not only to the agent's own CPU group; where no systemd user manager is reachable (servers, containers, WSL, SSH) jobs silently keep plain nice. NVIDIA through NVML (loaded at run time, no root): VRAM and GPU % per process. AMD and Intel through DRM sysfs and fdinfo (per-process GPU use needs a kernel and driver that report DRM fdinfo statistics). rigsem does not call NVML while the NVIDIA GPU is runtime-suspended, so it does not wake a sleeping laptop dGPU; its VRAM is unknown until the GPU is awake, and VRAM requests count as RAM meanwhile (verified on an RTX 4070 Laptop GPU). `[power]`: battery and power source from `/sys/class/power_supply` (a wireless mouse's battery does not count), Low Power Mode is the power-saver profile of power-profiles-daemon or the ACPI `low-power` platform profile; `defer_on_thermal` is ignored (Linux has no system-wide thermal pressure level). |
 | Other systems | Not yet: `rigsem run` runs the job without a reservation (one warning line) and exits with its exit code; the hook does nothing. Contributions welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). |
 
 If you have an AMD or Intel GPU, please run `rigsem doctor` and open a

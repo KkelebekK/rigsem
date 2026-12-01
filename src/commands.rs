@@ -434,8 +434,8 @@ fn rigsem_checks() -> Vec<Check> {
         }
     };
     checks.push(pattern_check(&cfg));
-    if cfg.power.active() && !cfg!(target_os = "macos") {
-        checks.push(check("power config", true, "[power] rules are set, but only macOS reads them; ignored here"));
+    if cfg.power.active() && !cfg!(any(target_os = "macos", target_os = "linux")) {
+        checks.push(check("power config", true, "[power] rules are set, but only macOS and Linux read them; ignored here"));
     }
     let db = Ledger::open(&paths.db_file).and_then(|mut l| l.cleanup_stale(&platform::is_alive));
     checks.push(match db {

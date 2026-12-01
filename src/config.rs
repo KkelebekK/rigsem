@@ -130,15 +130,16 @@ impl ThermalDefer {
 }
 
 /// Opt-in rules that hold new jobs in the queue while the machine is not in shape for heavy
-/// work. Only macOS reads them; other systems ignore them. Running jobs are never touched.
+/// work. macOS and Linux read them (Linux has no thermal level, so `defer_on_thermal` is ignored
+/// there); Windows ignores them. Running jobs are never touched.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct PowerConfig {
     /// New jobs wait while the thermal pressure is at this level or higher.
     pub defer_on_thermal: ThermalDefer,
-    /// New jobs wait while the Mac runs on battery below this charge. 0 turns the rule off.
+    /// New jobs wait while the machine runs on battery below this charge. 0 turns the rule off.
     pub min_battery_percent: u8,
-    /// New jobs wait while Low Power Mode is on.
+    /// New jobs wait while Low Power Mode is on (on Linux: the power-saver profile).
     pub defer_in_low_power_mode: bool,
 }
 

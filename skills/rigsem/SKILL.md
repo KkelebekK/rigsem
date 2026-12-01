@@ -87,7 +87,7 @@ rigsem: warning: cargo:build uses 6.1 GB RAM, reserved 4.0 GB (no action taken; 
 rigsem: done cargo:build in 42s (exit 0): RAM 2.3 GB, CPU 5.1 cores, VRAM 1.2 GB, GPU 71% heavy; reserved RAM 2.0 GB, CPU 4, VRAM 2.0 GB (from history)
 ```
 
-- `queued` and `still waiting`: the PC is busy. This is normal. Wait. A reason that starts with `power:` (thermal pressure, low battery, Low Power Mode) means the user asked the queue to wait while the Mac is not in shape for heavy work; it clears on its own.
+- `queued` and `still waiting`: the PC is busy. This is normal. Wait. A reason that starts with `power:` (thermal pressure, low battery, Low Power Mode) means the user asked the queue to wait while the machine is not in shape for heavy work; it clears on its own.
 - `started ... although only ... is free (memory held by programs outside rigsem)`: nothing of
   rigsem ran and the job had waited 10 minutes, so it started anyway. Expect it to be slower if
   the PC swaps.
